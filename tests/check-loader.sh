@@ -22,7 +22,8 @@ value=$(sed -n "s/^$1:[[:space:]]*//p" "$STUB_RESOURCES" | tail -n 1)
 if [ -n "$value" ]; then printf '%s\n' "$value"; elif [ -n "${2-}" ]; then printf '%s\n' "$2"; fi
 EOF
 
-# gsettings list-keys <schema> | set <schema> <key> <value>
+# gsettings list-keys <schema> | set <schema> <key> <value> | get <schema> gtk-theme
+# (the current theme is $STUB_GTK_THEME, Adwaita by default)
 cat > "$WORK/bin/gsettings" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -30,9 +31,15 @@ case "$1" in
         if [ "$2" = org.gnome.desktop.background ]; then
             printf '%s\n' $STUB_BACKGROUND_KEYS
         else
-            printf '%s\n' color-scheme gtk-theme
+            printf '%s\n' color-scheme gtk-theme icon-theme
         fi ;;
     set) printf '%s %s %s\n' "$2" "$3" "$4" >> "$STUB_LOG" ;;
+    get)
+        if [ "$2 $3" = 'org.gnome.desktop.interface gtk-theme' ]; then
+            printf "'%s'\n" "${STUB_GTK_THEME:-Adwaita}"
+        else
+            exit 1
+        fi ;;
     *) exit 1 ;;
 esac
 EOF
@@ -46,7 +53,10 @@ run_loader() {
     keys=$1; shift
     printf '%s\n' "$@" 'gnome.terminal.update: false' > "$STUB_RESOURCES"
     : > "$STUB_LOG"
+    # GTK themes and settings files come from $WORK only
     STUB_BACKGROUND_KEYS=$keys XDG_SESSION_TYPE=x11 PATH="$WORK/bin:$PATH" \
+        HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/config" XDG_DATA_HOME="$WORK/data" \
+        XDG_DATA_DIRS="$WORK/share" GTK_DATA_PREFIX="$WORK/prefix" \
         bash -c 'source "$1"; load_look' loader "$LOADER"
 }
 
@@ -114,6 +124,178 @@ for name in 'wall%20paper.png:wall%2520paper.png' 'wall#paper.png:wall%23paper.p
     expect "wallpaper '$file': picture-uri" "org.gnome.desktop.background picture-uri file://$WORK/$encoded"
     expect "wallpaper '$file': picture-uri-dark" "org.gnome.desktop.background picture-uri-dark file://$WORK/$encoded"
     expect "lockscreen wallpaper '$file': picture-uri" "org.gnome.desktop.screensaver picture-uri file://$WORK/$encoded"
+done
+
+# GTK themes: a theme GTK 3 cannot load is never written to gtk-theme
+GTK3=$WORK/config/gtk-3.0/settings.ini
+GTK4=$WORK/config/gtk-4.0/settings.ini
+mkdir -p "$WORK/data/themes/Installed/gtk-3.0" "$WORK/share/themes/Versioned/gtk-3.20" \
+         "$WORK/data/themes/Gtk2Only/gtk-2.0" "$WORK/data/themes/Future/gtk-3.99"
+touch "$WORK/data/themes/Installed/gtk-3.0/gtk.css" "$WORK/share/themes/Versioned/gtk-3.20/gtk.css" \
+      "$WORK/data/themes/Future/gtk-3.99/gtk.css"
+
+# expect_pref <description> <true|false>: both GTK settings files say so, once
+expect_pref() {
+    for file in "$GTK3" "$GTK4"; do
+        if [ "$(grep -c '^gtk-application-prefer-dark-theme=' "$file" 2>/dev/null)" = 1 ] &&
+           grep -qx "gtk-application-prefer-dark-theme=$2" "$file"; then
+            echo "ok   $1: ${file#"$WORK"/}"
+        else
+            echo "FAIL $1: ${file#"$WORK"/} does not record $2 once" >&2
+            status=1
+        fi
+    done
+}
+
+# expect_unset <description> <schema> <key>: the key is never written
+expect_unset() {
+    if grep -q "^$2 $3 " "$STUB_LOG"; then
+        echo "FAIL $1: $3 written" >&2
+        status=1
+    else
+        echo "ok   $1"
+    fi
+}
+
+# expect_diagnostics <description> <count> <name>: $WORK/stderr has <count>
+# lines, each naming <name>
+expect_diagnostics() {
+    if [ "$(grep -c '' "$WORK/stderr")" = "$2" ] && [ "$(grep -cF -- "$3" "$WORK/stderr")" = "$2" ]; then
+        echo "ok   $1: $2 diagnostic(s)"
+    else
+        echo "FAIL $1: expected $2 diagnostic(s) naming $3 in:" >&2
+        sed 's/^/       /' "$WORK/stderr" >&2
+        status=1
+    fi
+}
+
+for theme in Installed Versioned Adwaita HighContrast; do
+    run_loader "$ALL_KEYS" "gtk.theme_name: $theme" 2> "$WORK/stderr"
+    expect "available theme $theme: kept" "org.gnome.desktop.interface gtk-theme $theme"
+    if [ -s "$WORK/stderr" ]; then
+        echo "FAIL available theme $theme: diagnostic" >&2
+        status=1
+    fi
+    expect_pref "available theme $theme: normal variant" false
+done
+
+run_loader "$ALL_KEYS" 'gtk.theme_name: Installed-Dark' 2> "$WORK/stderr"
+expect 'missing -dark theme: base theme' 'org.gnome.desktop.interface gtk-theme Installed'
+expect 'missing -dark theme: dark colour scheme' 'org.gnome.desktop.interface color-scheme prefer-dark'
+expect_pref 'missing -dark theme: dark variant' true
+if [ "$(grep -c 'Installed-Dark' "$WORK/stderr")" = 1 ]; then
+    echo "ok   missing -dark theme: one diagnostic"
+else
+    echo "FAIL missing -dark theme: expected one diagnostic naming it" >&2
+    status=1
+fi
+
+run_loader "$ALL_KEYS" 'gtk.theme_name: Adwaita-dark' 'gtk.color_scheme: default' 2> /dev/null
+expect 'missing -dark theme, explicit scheme: base theme' 'org.gnome.desktop.interface gtk-theme Adwaita'
+expect 'missing -dark theme, explicit scheme: kept' 'org.gnome.desktop.interface color-scheme default'
+expect_pref 'missing -dark theme, explicit scheme: dark variant' true
+
+for theme in Missing Missing-dark Gtk2Only Future; do
+    run_loader "$ALL_KEYS" "gtk.theme_name: $theme" 2> /dev/null
+    expect "unavailable theme $theme: Adwaita" 'org.gnome.desktop.interface gtk-theme Adwaita'
+    expect_pref "unavailable theme $theme: normal variant" false
+done
+
+run_loader "$ALL_KEYS" 'gtk.color_scheme: prefer-dark'
+expect_pref 'colour scheme only: dark variant' true
+
+# Settings files: only the preference entry changes, nothing on a second load
+mkdir -p "${GTK3%/*}" "${GTK4%/*}"
+printf '# mine\r\n[Settings]\r\ngtk-font-name=Sans 10\r\ngtk-application-prefer-dark-theme = 0\r\n[Other]\r\nx=1' > "$GTK3"
+printf '[Other]\nx=1\n' > "$GTK4"
+printf '# mine\r\n[Settings]\r\ngtk-font-name=Sans 10\r\ngtk-application-prefer-dark-theme=true\r\n[Other]\r\nx=1' > "$WORK/gtk3.expected"
+printf '[Other]\nx=1\n[Settings]\ngtk-application-prefer-dark-theme=true\n' > "$WORK/gtk4.expected"
+
+# expect_file <description> <file> <expected file>: same bytes
+expect_file() {
+    if cmp -s "$2" "$3"; then
+        echo "ok   settings file: $1"
+    else
+        echo "FAIL settings file: $1:" >&2
+        od -c "$2" | sed 's/^/       /' >&2
+        status=1
+    fi
+}
+
+run_loader "$ALL_KEYS" 'gtk.theme_name: Adwaita' 'gtk.color_scheme: prefer-dark'
+expect_file 'gtk-3.0 only the preference changed' "$GTK3" "$WORK/gtk3.expected"
+expect_file 'gtk-4.0 settings group added' "$GTK4" "$WORK/gtk4.expected"
+run_loader "$ALL_KEYS" 'gtk.theme_name: Adwaita' 'gtk.color_scheme: prefer-dark'
+expect_file 'gtk-3.0 second load' "$GTK3" "$WORK/gtk3.expected"
+expect_file 'gtk-4.0 second load' "$GTK4" "$WORK/gtk4.expected"
+
+# A look with neither a theme nor a colour scheme leaves the theme, even an
+# unavailable one, and the files alone
+rm -r "$WORK/config"
+STUB_GTK_THEME=Missing run_loader "$ALL_KEYS" 'gtk.font_name: Sans 12' 2> "$WORK/stderr"
+expect_unset 'neither theme nor scheme: theme' org.gnome.desktop.interface gtk-theme
+expect_diagnostics 'neither theme nor scheme' 0 Missing
+if [ -e "$GTK3" ] || [ -e "$GTK4" ]; then
+    echo "FAIL neither theme nor scheme: settings files written" >&2
+    status=1
+else
+    echo "ok   neither theme nor scheme: settings files untouched"
+fi
+
+# A look with a colour scheme but no theme governs the theme already in
+# effect: an unavailable one is replaced as if the look named it
+STUB_GTK_THEME=Versioned run_loader "$ALL_KEYS" 'gtk.color_scheme: prefer-dark' 2> "$WORK/stderr"
+expect_unset 'scheme only, available current theme: kept' org.gnome.desktop.interface gtk-theme
+expect_diagnostics 'scheme only, available current theme' 0 Versioned
+expect_pref 'scheme only, available current theme: dark variant' true
+
+STUB_GTK_THEME=Missing run_loader "$ALL_KEYS" 'gtk.color_scheme: prefer-dark' 2> "$WORK/stderr"
+expect 'scheme only, unavailable current theme: Adwaita' 'org.gnome.desktop.interface gtk-theme Adwaita'
+expect_diagnostics 'scheme only, unavailable current theme' 1 Missing
+expect_pref 'scheme only, unavailable current theme: dark variant' true
+
+STUB_GTK_THEME=Missing run_loader "$ALL_KEYS" 'gtk.color_scheme: default' 2> /dev/null
+expect 'scheme only, light: Adwaita' 'org.gnome.desktop.interface gtk-theme Adwaita'
+expect_pref 'scheme only, light: normal variant' false
+
+STUB_GTK_THEME=Installed-DARK run_loader "$ALL_KEYS" 'gtk.color_scheme: default' 2> "$WORK/stderr"
+expect 'scheme only, missing -dark current theme: base theme' 'org.gnome.desktop.interface gtk-theme Installed'
+expect 'scheme only, missing -dark current theme: scheme as given' 'org.gnome.desktop.interface color-scheme default'
+expect_diagnostics 'scheme only, missing -dark current theme' 1 Installed-DARK
+expect_pref 'scheme only, missing -dark current theme: dark variant' true
+
+STUB_GTK_THEME="it's-dark" run_loader "$ALL_KEYS" 'gtk.color_scheme: prefer-light' 2> "$WORK/stderr"
+expect "scheme only, quoted current theme: Adwaita" 'org.gnome.desktop.interface gtk-theme Adwaita'
+expect_diagnostics 'scheme only, quoted current theme' 1 "it's-dark"
+
+# Icon themes: one GTK cannot find is never written to icon-theme
+icon_theme() { # icon_theme <dir> <index.theme contents>
+    mkdir -p "$1"
+    printf '%b' "$2" > "$1/index.theme"
+}
+INDEX='# icons\n[Icon Theme]\nName=x\nDirectories=apps/48\n\n[apps/48]\nSize=48\n'
+icon_theme "$WORK/data/icons/UserIcons" "$INDEX"
+icon_theme "$WORK/home/.icons/DotIcons" "$INDEX"
+icon_theme "$WORK/share/pixmaps/PixmapIcons" "$INDEX"
+icon_theme "$WORK/share/icons/Shadowed" "$INDEX"
+icon_theme "$WORK/data/icons/Shadowed" 'not a key file\n'
+icon_theme "$WORK/share/icons/NoDirectories" '[Icon Theme]\nName=x\n'
+icon_theme "$WORK/share/icons/Hidden" "$INDEX"
+icon_theme "$WORK/data/icons/Hidden" '[Icon Theme]\nName=x\n'
+icon_theme "$WORK/prefix/share/icons/PrefixOnly" "$INDEX"
+mkdir -p "$WORK/share/icons/NoIndex/apps/48"
+
+for icons in UserIcons DotIcons PixmapIcons Shadowed; do
+    run_loader "$ALL_KEYS" "gtk.icon_theme_name: $icons" 2> "$WORK/stderr"
+    expect "available icon theme $icons: kept" "org.gnome.desktop.interface icon-theme $icons"
+    expect_diagnostics "available icon theme $icons" 0 "$icons"
+done
+
+for icons in Missing NoIndex NoDirectories Hidden PrefixOnly; do
+    run_loader "$ALL_KEYS" "gtk.icon_theme_name: $icons" "regolith.wallpaper.file: $WORK/wall.png" 2> "$WORK/stderr"
+    expect "unavailable icon theme $icons: Adwaita" 'org.gnome.desktop.interface icon-theme Adwaita'
+    expect_diagnostics "unavailable icon theme $icons" 1 "$icons"
+    expect "unavailable icon theme $icons: rest of the look" "org.gnome.desktop.background picture-uri file://$WORK/wall.png"
 done
 
 exit "$status"
