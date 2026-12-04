@@ -45,11 +45,10 @@ make -f fedora/Makefile check
 
 %files
 /usr/share/regolith-look/default
-/usr/share/themes/Adwaita-dark
 
 %files -n regolith-look-default-loader
 /usr/share/regolith-look/default_loader.sh
 
 %changelog
-* Fri Nov 20 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
+* Thu Dec 03 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
 - Initial Fedora packaging generated from debian/ (Regolith Fedora POC)

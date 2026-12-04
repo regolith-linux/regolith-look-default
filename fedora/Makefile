@@ -32,8 +32,6 @@ check:
 install-regolith-look-default:
 	$(INSTALL) -d "$(DESTDIR)/usr/share/regolith-look"
 	$(CP) usr/share/regolith-look/default "$(DESTDIR)/usr/share/regolith-look/"
-	$(INSTALL) -d "$(DESTDIR)/usr/share/themes"
-	$(CP) fedora/compat/Adwaita-dark "$(DESTDIR)/usr/share/themes/"
 	@$(MAKE) -f fedora/Makefile post-install
 
 .PHONY: install-regolith-look-default-loader
