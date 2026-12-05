@@ -44,11 +44,13 @@ make -f fedora/Makefile check
 %make_install -f fedora/Makefile PREFIX=%{_prefix} LIBDIR=%{_libdir} SYSCONFDIR=%{_sysconfdir}
 
 %files
+%dir /usr/share/regolith-look
 /usr/share/regolith-look/default
 
 %files -n regolith-look-default-loader
+%dir /usr/share/regolith-look
 /usr/share/regolith-look/default_loader.sh
 
 %changelog
-* Thu Dec 03 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
+* Sat Dec 05 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
 - Initial Fedora packaging generated from debian/ (Regolith Fedora POC)
