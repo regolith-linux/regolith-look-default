@@ -11,6 +11,7 @@ Package: regolith-look-default
 Architecture: any
 Depends: ${misc:Depends},
   fonts-nerd-font-bitstreamverasansmono (>= 3.5.1),
+  adwaita-icon-theme,
   hicolor-icon-theme,
   regolith-look-default-loader,
   ttf-bitstream-vera
