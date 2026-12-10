@@ -250,6 +250,27 @@ for dir in "$LOOK_ROOT"/*/; do
         fi
     fi
 
+    # ...and their accent colour from accent-color, which the loader sets from
+    # gtk.accent_color if present: an accent name or a #RRGGBB colour. Check
+    # the value the loader sees, after the preprocessor has expanded macros
+    # and includes as xrdb and trawldb do. Looks include their files by
+    # installed path: take those from this tree.
+    if ! resources=$(sed "s|^\([[:space:]]*#[[:space:]]*include[[:space:]]*\"\)/$LOOK_ROOT/|\1$LOOK_ROOT/|" "$root" \
+            | cpp -P -fno-extended-identifiers -I.); then
+        echo "FAIL $look: root cannot be preprocessed" >&2
+        status=1
+    elif printf '%s\n' "$resources" | grep -q '^[[:space:]]*gtk\.accent_color[[:space:]]*:'; then
+        accent=$(printf '%s\n' "$resources" \
+            | sed -n 's/^[[:space:]]*gtk\.accent_color[[:space:]]*:[[:space:]]*//p' \
+            | tail -n 1 | sed 's/[[:space:]]*$//')
+        case $(printf '%s' "$accent" | tr '[:upper:]' '[:lower:]') in
+            blue|teal|green|yellow|orange|red|pink|purple|slate|brown|\
+            \#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])
+                echo "ok   $look: gtk.accent_color $accent" ;;
+            *) echo "FAIL $look: invalid gtk.accent_color '$accent'" >&2; status=1 ;;
+        esac
+    fi
+
     # Glyphs must use the Nerd Fonts 3 code points (nf-md-* is U+F0001 and up).
     legacy=$(LC_ALL=C grep -rnI -E "$LEGACY_MDI" "$dir" || true)
     if [ -n "$legacy" ]; then

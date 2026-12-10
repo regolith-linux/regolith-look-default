@@ -23,7 +23,10 @@ Description: Default Look for Regolith with minimal dependencies
 Package: regolith-look-default-loader
 Architecture: any
 Depends: ${misc:Depends},
+  gir1.2-glib-2.0,
   libglib2.0-bin,
+  python3,
+  python3-gi,
   regolith-resource-loader
 Conflicts: regolith-look-default (< 0.7.2)
 Description: Script to update desktop from settings
