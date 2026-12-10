@@ -3,6 +3,9 @@
 # This script updates the desktop UI configuration based on Xresources
 set -eE -u -o pipefail
 
+# Every lookup below passes an empty default, so a resource the look leaves
+# out or empty gives an empty value, as it does without one. Without a
+# default trawlcat prints "Error: No default value provided" for each of them.
 RESOURCE_GETTER="xrescat"
 if [[ $XDG_SESSION_TYPE == "wayland" ]]; then
     RESOURCE_GETTER="trawlcat"
@@ -239,8 +242,8 @@ set_gtk_prefer_dark() {
 
 load_look() {
     # Set GNOME interface options from Xresources values if specifed by Xresources
-    GTK_THEME=$($RESOURCE_GETTER gtk.theme_name || :)
-    COLOR_SCHEME=$($RESOURCE_GETTER gtk.color_scheme || :)
+    GTK_THEME=$($RESOURCE_GETTER gtk.theme_name '' || :)
+    COLOR_SCHEME=$($RESOURCE_GETTER gtk.color_scheme '' || :)
     GTK_THEME_DARK_BASE=false
     # The theme in effect once the look is applied: the look's own, else the
     # current one when the look sets a colour scheme (it governs that theme)
@@ -267,7 +270,7 @@ load_look() {
         fi
     fi
 
-    ICON_THEME=$($RESOURCE_GETTER gtk.icon_theme_name || :)
+    ICON_THEME=$($RESOURCE_GETTER gtk.icon_theme_name '' || :)
     if [[ -n ${ICON_THEME:-} ]]; then
         ICON_THEME_SET=${ICON_THEME}
         # GTK falls back silently to its own icons for a theme it cannot find
@@ -278,17 +281,17 @@ load_look() {
         gsettings set org.gnome.desktop.interface icon-theme "${ICON_THEME_SET}"
     fi
 
-    WM_FONT=$($RESOURCE_GETTER gtk.font_name || :)
+    WM_FONT=$($RESOURCE_GETTER gtk.font_name '' || :)
     if [[ -n ${WM_FONT:-} ]]; then
         gsettings set org.gnome.desktop.interface font-name "${WM_FONT}"
     fi
 
-    DOC_FONT=$($RESOURCE_GETTER gtk.document_font_name || :)
+    DOC_FONT=$($RESOURCE_GETTER gtk.document_font_name '' || :)
     if [[ -n ${DOC_FONT:-} ]]; then
         gsettings set org.gnome.desktop.interface document-font-name "${DOC_FONT}"
     fi
 
-    MONO_FONT=$($RESOURCE_GETTER gtk.monospace_font_name || :)
+    MONO_FONT=$($RESOURCE_GETTER gtk.monospace_font_name '' || :)
     if [[ -n ${MONO_FONT:-} ]]; then
         gsettings set org.gnome.desktop.interface monospace-font-name "${MONO_FONT}"
     fi
@@ -322,10 +325,10 @@ load_look() {
     fi
 
     # Set the wallpaper
-    WALLPAPER_FILE=$($RESOURCE_GETTER regolith.wallpaper.file || :)
+    WALLPAPER_FILE=$($RESOURCE_GETTER regolith.wallpaper.file '' || :)
     WALLPAPER_FILE_RESOLVED=$(realpath -e "${WALLPAPER_FILE/#~/${HOME}}" 2>/dev/null || :)
-    WALLPAPER_FILE_OPTIONS=$($RESOURCE_GETTER regolith.wallpaper.options || :)
-    WALLPAPER_PRIMARY_COLOR=$($RESOURCE_GETTER regolith.wallpaper.color.primary || :)
+    WALLPAPER_FILE_OPTIONS=$($RESOURCE_GETTER regolith.wallpaper.options '' || :)
+    WALLPAPER_PRIMARY_COLOR=$($RESOURCE_GETTER regolith.wallpaper.color.primary '' || :)
 
     if [[ -f ${WALLPAPER_FILE_RESOLVED:-} ]]; then
         WALLPAPER_URI=$(path_to_uri "${WALLPAPER_FILE_RESOLVED}")
@@ -344,8 +347,8 @@ load_look() {
         gsettings set org.gnome.desktop.background picture-uri none        
         gsettings set org.gnome.desktop.background primary-color "${WALLPAPER_PRIMARY_COLOR}"
 
-        WALLPAPER_SECONDARY_COLOR=$($RESOURCE_GETTER regolith.wallpaper.color.secondary || :)
-        WALLPAPER_COLOR_SHADE_TYPE=$($RESOURCE_GETTER regolith.wallpaper.color.shading.type || :)
+        WALLPAPER_SECONDARY_COLOR=$($RESOURCE_GETTER regolith.wallpaper.color.secondary '' || :)
+        WALLPAPER_COLOR_SHADE_TYPE=$($RESOURCE_GETTER regolith.wallpaper.color.shading.type '' || :)
 
         if [[ -n ${WALLPAPER_SECONDARY_COLOR:-} ]] && [[ -n ${WALLPAPER_COLOR_SHADE_TYPE} ]]; then
             gsettings set org.gnome.desktop.background secondary-color "${WALLPAPER_SECONDARY_COLOR}"
@@ -356,10 +359,10 @@ load_look() {
     fi
 
     # Set the lockscreen (screensaver) wallpaper
-    LOCKSCREEN_WALLPAPER_FILE=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.file || :)
+    LOCKSCREEN_WALLPAPER_FILE=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.file '' || :)
     LOCKSCREEN_WALLPAPER_FILE_RESOLVED=$(realpath -e "${LOCKSCREEN_WALLPAPER_FILE/#~/${HOME}}" 2>/dev/null || :)
-    LOCKSCREEN_WALLPAPER_FILE_OPTIONS=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.options || :)
-    LOCKSCREEN_WALLPAPER_PRIMARY_COLOR=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.color.primary || :)
+    LOCKSCREEN_WALLPAPER_FILE_OPTIONS=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.options '' || :)
+    LOCKSCREEN_WALLPAPER_PRIMARY_COLOR=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.color.primary '' || :)
 
     if [[ -f ${LOCKSCREEN_WALLPAPER_FILE_RESOLVED:-} ]]; then
         LOCKSCREEN_WALLPAPER_URI=$(path_to_uri "${LOCKSCREEN_WALLPAPER_FILE_RESOLVED}")
@@ -372,8 +375,8 @@ load_look() {
         gsettings set org.gnome.desktop.screensaver picture-uri none        
         gsettings set org.gnome.desktop.screensaver primary-color "${LOCKSCREEN_WALLPAPER_PRIMARY_COLOR}"
 
-        LOCKSCREEN_WALLPAPER_SECONDARY_COLOR=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.color.secondary || :)
-        LOCKSCREEN_WALLPAPER_COLOR_SHADE_TYPE=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.color.shading.type || :)
+        LOCKSCREEN_WALLPAPER_SECONDARY_COLOR=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.color.secondary '' || :)
+        LOCKSCREEN_WALLPAPER_COLOR_SHADE_TYPE=$($RESOURCE_GETTER regolith.lockscreen.wallpaper.color.shading.type '' || :)
 
         if [[ -n ${LOCKSCREEN_WALLPAPER_SECONDARY_COLOR:-} ]] && [[ -n ${LOCKSCREEN_WALLPAPER_COLOR_SHADE_TYPE} ]]; then
             gsettings set org.gnome.desktop.screensaver secondary-color "${LOCKSCREEN_WALLPAPER_SECONDARY_COLOR}"
