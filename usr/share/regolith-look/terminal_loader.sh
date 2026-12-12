@@ -1,14 +1,13 @@
 #! /bin/bash
 
 # Theme Ptyxis and foot from the active look. load_look runs this script on
-# every look change and at the first login of each session.
+# every look change and at the first login, before gnome_terminal_loader.sh.
 #
-# The colours and the font are the look's gnome.terminal.* resources, which
-# regolith-ftue also gives GNOME Terminal: color0 to color15, background-color
-# (else color0), foreground-color (else color7), font,
-# use-transparent-background and background-transparency-percent. Setting
-# ptyxis.terminal.update or foot.terminal.update to anything but true leaves
-# that terminal alone.
+# The colours and the font are the look's gnome.terminal.* resources, the
+# ones GNOME Terminal gets too: color0 to color15, background-color (else
+# color0), foreground-color (else color7), font, use-transparent-background
+# and background-transparency-percent. Setting ptyxis.terminal.update or
+# foot.terminal.update to anything but true leaves that terminal alone.
 #
 # Problems are reported on stderr. The look never fails because of them.
 set -u -o pipefail
@@ -47,11 +46,12 @@ declare -A PTYXIS_STATE=()
 PTYXIS_STORED=
 
 # resource <name> [<default>]: print a resource without blanks around it, or
-# the default when it is missing or blank. trawlcat reports an empty value as
-# missing, and xrescat must give the same result.
+# the default when it is missing or blank. The getter gets an empty default,
+# so trawlcat neither prints an error for a missing resource nor fails, and
+# gives the same result as xrescat.
 resource() {
     local value
-    value=$("$RESOURCE_GETTER" "$1") || value=
+    value=$("$RESOURCE_GETTER" "$1" "") || value=
     value=${value#"${value%%[![:space:]]*}"}
     value=${value%"${value##*[![:space:]]}"}
     printf '%s' "${value:-${2-}}"
