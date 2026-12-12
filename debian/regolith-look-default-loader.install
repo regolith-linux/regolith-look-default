@@ -1,1 +1,3 @@
 usr/share/regolith-look/default_loader.sh
+usr/share/regolith-look/terminal_loader.sh
+usr/share/regolith-look/gnome_terminal_loader.sh

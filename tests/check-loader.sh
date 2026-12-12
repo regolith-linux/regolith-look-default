@@ -59,10 +59,12 @@ chmod +x "$WORK/bin/xrescat" "$WORK/bin/trawlcat" "$WORK/bin/gsettings"
 export STUB_RESOURCES=$WORK/resources STUB_LOG=$WORK/log
 ALL_KEYS="picture-uri picture-uri-dark picture-options primary-color secondary-color color-shading-type"
 
-# run_loader <background keys> <resources...>: run load_look in a fresh shell
+# run_loader <background keys> <resources...>: run load_look in a fresh shell,
+# with the terminals left alone
 run_loader() {
     keys=$1; shift
-    printf '%s\n' "$@" 'gnome.terminal.update: false' > "$STUB_RESOURCES"
+    printf '%s\n' "$@" 'gnome.terminal.update: false' 'ptyxis.terminal.update: false' \
+        'foot.terminal.update: false' > "$STUB_RESOURCES"
     : > "$STUB_LOG"
     # GTK themes and settings files come from $WORK only
     STUB_BACKGROUND_KEYS=$keys XDG_SESSION_TYPE=${SESSION_TYPE:-x11} PATH="$WORK/bin:$PATH" \
@@ -336,5 +338,289 @@ for icons in Missing NoIndex NoDirectories Hidden PrefixOnly; do
     expect_diagnostics "unavailable icon theme $icons" 1 "$icons"
     expect "unavailable icon theme $icons: rest of the look" "org.gnome.desktop.background picture-uri file://$WORK/wall.png"
 done
+
+# The terminal loader with Ptyxis left alone: foot's look file, and the
+# include line in foot.ini. gnome.terminal.font stays unset.
+TERMINAL_LOADER=$PWD/usr/share/regolith-look/terminal_loader.sh
+FOOT_DIR=$WORK/config/foot
+FOOT_LOOK=$FOOT_DIR/regolith-look.ini
+PALETTE=('gnome.terminal.color0: #abc' 'gnome.terminal.color1: #123456789'
+         'gnome.terminal.color2: #FFFF0000FFFF' 'gnome.terminal.color3: #c0ffee ')
+for i in 4 5 6 7 8 9 10 11 12 13 14 15; do
+    PALETTE+=("gnome.terminal.color$i: #0000$((i + 10))")
+done
+
+# foot --version: reports foot $STUB_FOOT_VERSION, or fails when it is unset,
+# like a missing foot
+cat > "$WORK/bin/foot" <<'EOF'
+#!/bin/sh
+[ "$1" = --version ] && [ -n "${STUB_FOOT_VERSION-}" ] || exit 127
+echo "foot version: $STUB_FOOT_VERSION +pgo +ime +graphemes -assertions"
+EOF
+chmod +x "$WORK/bin/foot"
+
+# run_terminals <resources...>: run the terminal loader in a fresh shell
+run_terminals() {
+    printf '%s\n' "$@" 'ptyxis.terminal.update: false' > "$STUB_RESOURCES"
+    XDG_SESSION_TYPE=x11 XDG_CONFIG_HOME=$WORK/config PATH="$WORK/bin:$PATH" \
+        bash "$TERMINAL_LOADER"
+}
+
+# expect_in <description> <file> <line>: the file has this line
+expect_in() {
+    if grep -qxF -- "$3" "$2" 2>/dev/null; then
+        echo "ok   $1"
+    else
+        echo "FAIL $1: no '$3' in $2" >&2
+        status=1
+    fi
+}
+
+run_terminals "${PALETTE[@]}" 'gnome.terminal.background-color: banana' \
+    'gnome.terminal.use-transparent-background: true' \
+    'gnome.terminal.background-transparency-percent: 20'
+expect_in 'foot: #RGB colour' "$FOOT_LOOK" 'regular0=AABBCC'
+expect_in 'foot: #RRRGGGBBB colour' "$FOOT_LOOK" 'regular1=124578'
+expect_in 'foot: #RRRRGGGGBBBB colour' "$FOOT_LOOK" 'regular2=FF00FF'
+expect_in 'foot: blanks around a colour' "$FOOT_LOOK" 'regular3=C0FFEE'
+expect_in 'foot: bright colours' "$FOOT_LOOK" 'bright7=000025'
+expect_in 'foot: unusable background-color falls back to color0' "$FOOT_LOOK" 'background=AABBCC'
+expect_in 'foot: foreground defaults to color7' "$FOOT_LOOK" 'foreground=000017'
+expect_in 'foot: cursor' "$FOOT_LOOK" 'cursor=124578 000018'
+expect_in 'foot: transparency' "$FOOT_LOOK" 'alpha=0.8'
+expect_in 'foot: new foot.ini includes the look' "$FOOT_DIR/foot.ini" "include=$FOOT_LOOK"
+
+run_terminals "${PALETTE[@]}" 'gnome.terminal.use-transparent-background: true' \
+    'gnome.terminal.background-transparency-percent: '
+expect_in 'foot: blank transparency percent means 4' "$FOOT_LOOK" 'alpha=0.96'
+
+# The colours go to [colors-dark] from foot 1.26 on, which deprecates
+# [colors], and to [colors] for older versions, which reject [colors-dark],
+# and when foot reports no version
+for foot_case in ':colors' '1.25.0:colors' '1.26.0:colors-dark' '1.27.0:colors-dark' '2.0.0:colors-dark'; do
+    version=${foot_case%%:*} section=${foot_case#*:}
+    STUB_FOOT_VERSION=$version run_terminals "${PALETTE[@]}"
+    if [ "$(grep -c '^\[' "$FOOT_LOOK")" = 1 ] && grep -qxF "[$section]" "$FOOT_LOOK" &&
+       [ "$(sed -n '/^\[/,$p' "$FOOT_LOOK" | grep -c '^regular[0-7]=')" = 8 ]; then
+        echo "ok   foot ${version:-without a version}: colours in [$section]"
+    else
+        echo "FAIL foot ${version:-without a version}: colours not in [$section]:" >&2
+        sed 's/^/       /' "$FOOT_LOOK" >&2
+        status=1
+    fi
+done
+
+# The user's foot.ini follows the include line byte for byte, keeps its
+# mode, and gets the line once
+printf 'font=Hack 12\n[colors]\nregular1=112233' > "$FOOT_DIR/foot.ini"
+chmod 600 "$FOOT_DIR/foot.ini"
+run_terminals "${PALETTE[@]}"
+run_terminals "${PALETTE[@]}"
+expected=$(printf 'include=%s\nfont=Hack 12\n[colors]\nregular1=112233' "$FOOT_LOOK"; echo .)
+actual=$(cat "$FOOT_DIR/foot.ini"; echo .)
+if [ "$actual" = "$expected" ] && [ "$(stat -c %a "$FOOT_DIR/foot.ini")" = 600 ]; then
+    echo "ok   foot: user foot.ini includes the look first"
+else
+    echo "FAIL foot: user foot.ini changed otherwise:" >&2
+    sed 's/^/       /' "$FOOT_DIR/foot.ini" >&2
+    status=1
+fi
+
+# In the Wayland session (trawlcat), resources the look leaves unset print
+# nothing
+printf '%s\n' "${PALETTE[@]}" 'ptyxis.terminal.update: false' > "$STUB_RESOURCES"
+if XDG_SESSION_TYPE=wayland XDG_CONFIG_HOME=$WORK/config PATH="$WORK/bin:$PATH" \
+       bash "$TERMINAL_LOADER" 2> "$WORK/stderr" && [ ! -s "$WORK/stderr" ]; then
+    echo "ok   terminals, wayland: no diagnostics for unset resources"
+else
+    echo "FAIL terminals, wayland: diagnostics for unset resources:" >&2
+    sed 's/^/       /' "$WORK/stderr" >&2
+    status=1
+fi
+
+# A palette entry that is missing changes nothing, and is named
+rm -rf "$WORK/config"
+if run_terminals "${PALETTE[@]:1}" 2> "$WORK/stderr" || ! grep -q 'gnome\.terminal\.color0\b' "$WORK/stderr" ||
+   [ -e "$FOOT_DIR" ]; then
+    echo "FAIL foot: missing color0 not reported, or files written:" >&2
+    sed 's/^/       /' "$WORK/stderr" >&2
+    status=1
+else
+    echo "ok   foot: missing color0 changes nothing"
+fi
+
+# The GNOME Terminal profile, through load_look as a look change runs it.
+# dconf, the org.gnome.Terminal.* schemas of gsettings, uuidgen and
+# gnome-terminal --version are stand-ins; the dconf database is a file of
+# "<key path><TAB><value>" lines.
+GT_BIN=$WORK/gt-bin
+GT_PROFILES=/org/gnome/terminal/legacy/profiles:
+export STUB_DCONF=$WORK/dconf
+mkdir -p "$GT_BIN"
+
+# dconf read|write|dump|load, on $STUB_DCONF. Writes fail when
+# $STUB_DCONF_FAIL is set.
+cat > "$GT_BIN/dconf" <<'STUB'
+#!/bin/bash
+touch "$STUB_DCONF"
+write() {
+    [ -z "${STUB_DCONF_FAIL-}" ] || exit 1
+    { awk -F '\t' -v k="$1" '$1 != k' "$STUB_DCONF"; printf '%s\t%s\n' "$1" "$2"; } > "$STUB_DCONF.new"
+    mv -f "$STUB_DCONF.new" "$STUB_DCONF"
+}
+case "$1" in
+    read) awk -F '\t' -v k="$2" '$1 == k { print $2 }' "$STUB_DCONF" ;;
+    write) write "$2" "$3" ;;
+    dump)
+        echo '[/]'
+        awk -F '\t' -v d="$2" 'index($1, d) == 1 && substr($1, length(d) + 1) !~ /\// {
+            print substr($1, length(d) + 1) "=" $2 }' "$STUB_DCONF" ;;
+    load)
+        while IFS= read -r line; do
+            case "$line" in ''|'['*) continue ;; esac
+            write "$2${line%%=*}" "${line#*=}"
+        done ;;
+    *) exit 1 ;;
+esac
+STUB
+
+# gsettings get|set for org.gnome.Terminal.ProfilesList and
+# org.gnome.Terminal.Legacy.Settings, on the dconf stand-in; the rest goes to
+# the desktop settings stand-in
+cat > "$GT_BIN/gsettings" <<STUB
+#!/bin/bash
+case "\$2" in
+    org.gnome.Terminal.ProfilesList) dir=$GT_PROFILES/ ;;
+    org.gnome.Terminal.Legacy.Settings) dir=/org/gnome/terminal/legacy/ ;;
+    *) exec "$WORK/bin/gsettings" "\$@" ;;
+esac
+case "\$1" in
+    get) dconf read "\$dir\$3" ;;
+    # a bare word is a string to gsettings, as the default profile's UUID
+    set) case "\$4" in "'"*|[[@]*|true|false) value=\$4 ;; *[!0-9]*|'') value="'\$4'" ;; *) value=\$4 ;; esac
+         dconf write "\$dir\$3" "\$value" ;;
+    *) exit 1 ;;
+esac
+STUB
+
+cat > "$GT_BIN/uuidgen" <<'STUB'
+#!/bin/sh
+printf '0e9a0ba5-0000-4000-8000-%012d\n' "$(wc -l < "$STUB_DCONF")"
+STUB
+cat > "$GT_BIN/gnome-terminal" <<'STUB'
+#!/bin/sh
+[ "$1" = --version ] && echo '# GNOME Terminal 3.56.2 using VTE 0.80.3 +BIDI +GNUTLS +ICU +SYSTEMD'
+STUB
+chmod +x "$GT_BIN/dconf" "$GT_BIN/gsettings" "$GT_BIN/uuidgen" "$GT_BIN/gnome-terminal"
+
+GT_COLOURS=()
+for i in $(seq 0 15); do GT_COLOURS+=("$(printf '#%06x' $((i * 0x111111)))"); done
+GT_FONT="Mono 'quoted' 11"
+GT_DEFAULT=b1dcc9dd-5262-4d8d-a863-c897e6d979b9
+
+# gt_resources <color0> [extra resources...]: the look's terminal resources
+gt_resources() {
+    local i
+    printf 'gnome.terminal.color0: %s\n' "$1"
+    for i in $(seq 1 15); do printf 'gnome.terminal.color%s: %s\n' "$i" "${GT_COLOURS[i]}"; done
+    printf 'gnome.terminal.font: %s\n' "$GT_FONT"
+    shift
+    printf '%s\n' "$@" 'ptyxis.terminal.update: false' 'foot.terminal.update: false'
+}
+
+# run_gnome_terminal <color0> [extra resources...]: run load_look with the
+# GNOME Terminal stand-ins, and fail as load_look fails
+run_gnome_terminal() {
+    gt_resources "$@" > "$STUB_RESOURCES"
+    : > "$STUB_LOG"
+    STUB_BACKGROUND_KEYS="$ALL_KEYS" XDG_SESSION_TYPE=x11 PATH="$GT_BIN:$WORK/bin:$PATH" \
+        HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/config" XDG_DATA_HOME="$WORK/data" \
+        XDG_DATA_DIRS="$WORK/share" GTK_DATA_PREFIX="$WORK/prefix" \
+        bash -c 'source "$1"; load_look' loader "$LOADER" > "$WORK/gt-out" 2>&1
+}
+
+gt_read() {  # gt_read <key path>: the value the dconf stand-in holds
+    PATH="$GT_BIN:$PATH" dconf read "$1"
+}
+
+# gt_expect <description> <key path> <value>: the dconf stand-in holds it
+gt_expect() {
+    local got
+    got=$(gt_read "$2")
+    if [ "$got" = "$3" ]; then
+        echo "ok   $1"
+    else
+        echo "FAIL $1: $2 is [$got], expected [$3]" >&2
+        sed 's/^/       /' "$WORK/gt-out" >&2
+        status=1
+    fi
+}
+
+gt_palette() {  # gt_palette <color0>: the profile palette for the look
+    local text="'$1'" i
+    for i in $(seq 1 15); do text+=", '${GT_COLOURS[i]}'"; done
+    printf '[%s]' "$text"
+}
+
+# A new account: the Regolith profile is a copy of the default one, holds
+# the look and becomes the default
+printf '%s\t%s\n' "$GT_PROFILES/list" "['$GT_DEFAULT']" "$GT_PROFILES/default" "'$GT_DEFAULT'" \
+    "$GT_PROFILES/:$GT_DEFAULT/scrollback-lines" 20000 > "$STUB_DCONF"
+if run_gnome_terminal '#000000'; then
+    echo "ok   gnome-terminal, new account: the look loads"
+else
+    echo "FAIL gnome-terminal, new account: the look fails:" >&2
+    sed 's/^/       /' "$WORK/gt-out" >&2
+    status=1
+fi
+GT_UUID=$(gt_read "$GT_PROFILES/default" | tr -d "'")
+GT_REGOLITH=$GT_PROFILES/:$GT_UUID
+gt_expect 'gnome-terminal, new account: profile added to the list' "$GT_PROFILES/list" "['$GT_DEFAULT', '$GT_UUID']"
+gt_expect 'gnome-terminal, new account: Regolith profile is the default' "$GT_REGOLITH/visible-name" "'Regolith'"
+gt_expect 'gnome-terminal, new account: default profile set as a string' "$GT_PROFILES/default" "'$GT_UUID'"
+gt_expect 'gnome-terminal, new account: copied from the default profile' "$GT_REGOLITH/scrollback-lines" 20000
+gt_expect 'gnome-terminal, new account: palette' "$GT_REGOLITH/palette" "$(gt_palette '#000000')"
+gt_expect 'gnome-terminal, new account: background defaults to color0' "$GT_REGOLITH/background-color" "'#000000'"
+gt_expect 'gnome-terminal, new account: foreground defaults to color7' "$GT_REGOLITH/foreground-color" "'${GT_COLOURS[7]}'"
+gt_expect 'gnome-terminal, new account: font quoted for GVariant' "$GT_REGOLITH/font" "'Mono \\'quoted\\' 11'"
+gt_expect 'gnome-terminal, new account: default profile untouched' "$GT_PROFILES/:$GT_DEFAULT/palette" ''
+gt_expect 'gnome-terminal, new account: menu bar hidden' /org/gnome/terminal/legacy/default-show-menubar false
+
+# A look change updates that profile, and adds none
+run_gnome_terminal '#102030' || status=1
+gt_expect 'gnome-terminal, look change: same profiles' "$GT_PROFILES/list" "['$GT_DEFAULT', '$GT_UUID']"
+gt_expect 'gnome-terminal, look change: new palette' "$GT_REGOLITH/palette" "$(gt_palette '#102030')"
+
+# An account set up by regolith-ftue's regolith-init-term-profile, whose
+# user made another profile the default: the same Regolith profile follows
+# the look and is the default again, as before the move
+printf '%s\t%s\n' "$GT_PROFILES/list" "['mine', 'ftue']" "$GT_PROFILES/default" "'mine'" \
+    "$GT_PROFILES/:mine/visible-name" "'Mine'" "$GT_PROFILES/:mine/palette" "['#ffffff']" \
+    "$GT_PROFILES/:ftue/visible-name" "'Regolith'" "$GT_PROFILES/:ftue/palette" "['#999999']" \
+    "$GT_PROFILES/:ftue/nord-gnome-terminal-version" "'0.1.0'" > "$STUB_DCONF"
+run_gnome_terminal '#203040' || status=1
+gt_expect 'gnome-terminal, profile from regolith-ftue: no new profile' "$GT_PROFILES/list" "['mine', 'ftue']"
+gt_expect 'gnome-terminal, profile from regolith-ftue: follows the look' "$GT_PROFILES/:ftue/palette" "$(gt_palette '#203040')"
+gt_expect 'gnome-terminal, profile from regolith-ftue: the default' "$GT_PROFILES/default" "'ftue'"
+gt_expect "gnome-terminal, profile from regolith-ftue: the user's profile untouched" "$GT_PROFILES/:mine/palette" "['#ffffff']"
+
+# gnome.terminal.update: false leaves GNOME Terminal alone
+cp "$STUB_DCONF" "$WORK/dconf-before"
+run_gnome_terminal '#304050' 'gnome.terminal.update: false' || status=1
+if cmp -s "$WORK/dconf-before" "$STUB_DCONF"; then
+    echo "ok   gnome-terminal, gnome.terminal.update false: nothing written"
+else
+    echo "FAIL gnome-terminal, gnome.terminal.update false: settings written:" >&2
+    diff "$WORK/dconf-before" "$STUB_DCONF" | sed 's/^/       /' >&2
+    status=1
+fi
+
+# A profile that cannot be written fails the look, as it did before
+if STUB_DCONF_FAIL=1 run_gnome_terminal '#304050'; then
+    echo "FAIL gnome-terminal, dconf write fails: the look loads" >&2
+    status=1
+else
+    echo "ok   gnome-terminal, dconf write fails: the look fails"
+fi
 
 exit "$status"

@@ -22,13 +22,19 @@ A basic Regolith look optimized for minimal dependencies, based on lascaille.
 
 %package -n regolith-look-default-loader
 Summary:        Script to update desktop from settings
+Requires:       dconf
+Requires:       pango
 Requires:       glib2
+Requires:       python3
+Requires:       python3-gobject
 Requires:       regolith-resource-loader
+Requires:       /usr/bin/uuidgen
 Conflicts:      regolith-look-default < 0.7.2
 
 %description -n regolith-look-default-loader
 This package provides the default logic for updating desktop UI settings based
-on Xresources and other settings.
+on Xresources and other settings, including the colours and font of the
+Ptyxis, foot and GNOME Terminal terminals.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -50,7 +56,9 @@ make -f fedora/Makefile check
 %files -n regolith-look-default-loader
 %dir /usr/share/regolith-look
 /usr/share/regolith-look/default_loader.sh
+/usr/share/regolith-look/gnome_terminal_loader.sh
+/usr/share/regolith-look/terminal_loader.sh
 
 %changelog
-* Sat Dec 05 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
+* Fri Dec 11 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
 - Initial Fedora packaging generated from debian/ (Regolith Fedora POC)
