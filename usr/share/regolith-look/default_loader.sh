@@ -386,17 +386,16 @@ load_look() {
         fi
     fi
 
-    # Theme Ptyxis and foot. Their problems are reported, and never fail the
-    # look. This runs before the GNOME Terminal profile, whose script stops
-    # the look when it fails.
-    "$(dirname -- "${BASH_SOURCE[0]}")/terminal_loader.sh" || :
+    # Theme the terminals. Ptyxis and foot first: their problems are
+    # reported, and never fail the look. Then the GNOME Terminal profile,
+    # whose script stops the look when it fails.
+    LOADER_DIR=$(dirname -- "${BASH_SOURCE[0]}")
+    "${LOADER_DIR}/terminal_loader.sh" || :
 
-    # Configure the gnome-terminal profile
     if command -v gnome-terminal &>/dev/null; then # check if gnome-terminal is in ${PATH}
         UPDATE_TERM_FLAG=$($RESOURCE_GETTER gnome.terminal.update true || :) # if unspecified, default to true
-        if [[ "${UPDATE_TERM_FLAG:-}" == 'true' ]] && \
-           [[ -f '/usr/share/regolith-ftue/regolith-init-term-profile' ]] ; then
-            /usr/share/regolith-ftue/regolith-init-term-profile
+        if [[ "${UPDATE_TERM_FLAG:-}" == 'true' ]]; then
+            "${LOADER_DIR}/gnome_terminal_loader.sh"
         fi
     fi
 }
