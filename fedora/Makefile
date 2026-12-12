@@ -38,6 +38,10 @@ install-regolith-look-default:
 install-regolith-look-default-loader:
 	$(INSTALL) -d "$(DESTDIR)/usr/share/regolith-look"
 	$(CP) usr/share/regolith-look/default_loader.sh "$(DESTDIR)/usr/share/regolith-look/"
+	$(INSTALL) -d "$(DESTDIR)/usr/share/regolith-look"
+	$(CP) usr/share/regolith-look/terminal_loader.sh "$(DESTDIR)/usr/share/regolith-look/"
+	$(INSTALL) -d "$(DESTDIR)/usr/share/regolith-look"
+	$(CP) usr/share/regolith-look/gnome_terminal_loader.sh "$(DESTDIR)/usr/share/regolith-look/"
 	@$(MAKE) -f fedora/Makefile post-install
 
 .PHONY: install post-install
