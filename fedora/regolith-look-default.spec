@@ -12,6 +12,7 @@ BuildArch:      noarch
 BuildRequires:  make
 
 Requires:       fonts-nerd-font-bitstreamverasansmono >= 3.5.1
+Requires:       adwaita-icon-theme
 Requires:       hicolor-icon-theme
 Requires:       regolith-look-default-loader
 Requires:       (bitstream-vera-sans-fonts and bitstream-vera-sans-mono-fonts)
