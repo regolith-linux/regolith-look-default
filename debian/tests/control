@@ -1,0 +1,3 @@
+Tests: gnome-terminal-profile
+Depends: regolith-look-default-loader, gnome-terminal, dbus, dconf-service, python3-gi
+Restrictions: allow-stderr

@@ -1,0 +1,148 @@
+#!/bin/bash
+# Runs the installed look loader against a real dconf database on a private
+# session bus, as a look change does, and checks the GNOME Terminal profile:
+#  - string resources (fonts with quotes, backslashes, non-ASCII) are stored
+#    verbatim;
+#  - a second look change updates the same Regolith profile;
+#  - a Regolith profile made by regolith-ftue's regolith-init-term-profile is
+#    the one that follows the look.
+# Resources come from stand-ins for xrescat and trawlcat that read a plain file.
+# Moved from regolith-ftue's term-profile test, with the profile script.
+
+set -u
+
+LOADER="${LOADER:-/usr/share/regolith-look/default_loader.sh}"
+WORK="$(mktemp -d "${AUTOPKGTEST_TMP:-${TMPDIR:-/tmp}}/look-gnome-terminal.XXXXXX")"
+PROFILES=/org/gnome/terminal/legacy/profiles:
+failures=0
+
+mkdir -p "$WORK/bin"
+cat > "$WORK/bin/xrescat" <<'GETTER'
+#!/bin/bash
+# xrescat/trawlcat stand-in: print the value of resource $1 from $RESOURCES, or $2.
+key="$1" value="${2-}"
+while IFS= read -r line; do
+    if [[ "$line" == "$key:"* ]]; then
+        value="${line#"$key:"}"
+        value="${value#"${value%%[![:space:]]*}"}"
+    fi
+done < "$RESOURCES"
+printf '%s\n' "$value"
+GETTER
+chmod +x "$WORK/bin/xrescat"
+ln -s xrescat "$WORK/bin/trawlcat"
+
+# Runs load_look in its own session bus and records the GNOME Terminal
+# profiles. With "ftue" as $1, first adds a Regolith profile as
+# regolith-init-term-profile made it, and makes another profile the default.
+cat > "$WORK/session" <<'SESSION'
+#!/bin/bash
+if [ "${1-}" == ftue ]; then
+    list="$(gsettings get org.gnome.Terminal.ProfilesList list)"
+    dconf write "$PROFILES/:0e9a0ba5-0000-4000-8000-000000000001/visible-name" "'Regolith'"
+    dconf write "$PROFILES/:0e9a0ba5-0000-4000-8000-000000000001/nord-gnome-terminal-version" "'0.1.0'"
+    gsettings set org.gnome.Terminal.ProfilesList list "${list%]*}, '0e9a0ba5-0000-4000-8000-000000000001']"
+fi
+for run in 1 2; do
+    bash -c 'source "$1"; load_look' loader "$LOADER" > "$HOME/loader.log" 2>&1 || exit
+done
+uuid="$(gsettings get org.gnome.Terminal.ProfilesList default | tr -d "'")"
+printf '%s\n' "$uuid" > "$HOME/default"
+dconf read "$PROFILES/:$uuid/font" > "$HOME/font.gvariant"
+dconf read "$PROFILES/:$uuid/visible-name" > "$HOME/name.gvariant"
+for p in $(gsettings get org.gnome.Terminal.ProfilesList list | tr -d "[]',"); do
+    dconf read "$PROFILES/:$p/visible-name"
+done > "$HOME/names.gvariant"
+SESSION
+chmod +x "$WORK/session"
+
+# Prints the string held by a GVariant text value.
+gvariant_text() {
+    python3 -c 'import sys
+from gi.repository import GLib
+text = sys.argv[1]
+print(GLib.Variant.parse(GLib.VariantType("s"), text, None, None).get_string() if text else "<unset>")' "$1"
+}
+
+new_home() {  # sets $home to a fresh home directory
+    home="$WORK/home$((++homes))"
+    mkdir -p "$home"
+}
+
+write_resources() {  # write_resources <home> <font>
+    {
+        for i in $(seq 0 15); do printf 'gnome.terminal.color%s: #%06x\n' "$i" $((i * 0x111111)); done
+        printf 'gnome.terminal.font: %s\n' "$2"
+        printf '%s\n' 'ptyxis.terminal.update: false' 'foot.terminal.update: false'
+    } > "$1/resources"
+}
+
+run_loader() {  # run_loader <home> <session type> [ftue]
+    env HOME="$1" XDG_CONFIG_HOME="$1/.config" XDG_CACHE_HOME="$1/.cache" \
+        XDG_DATA_HOME="$1/.local/share" XDG_RUNTIME_DIR="$1/runtime" XDG_SESSION_TYPE="$2" \
+        RESOURCES="$1/resources" PATH="$WORK/bin:$PATH" LOADER="$LOADER" PROFILES="$PROFILES" \
+        bash -c 'mkdir -p -m 700 "$XDG_RUNTIME_DIR" && exec dbus-run-session -- "$0" "$@"' "$WORK/session" "${@:3}"
+}
+
+pass() { echo "PASS: $*"; }
+fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+
+check_profile() {  # check_profile <label> <home> <expected font>
+    local got count
+    got="$(gvariant_text "$(cat "$2/font.gvariant")" 2>&1)"
+    if [ "$got" == "$3" ]; then
+        pass "$1: font reads back as [$3]"
+    else
+        fail "$1: font reads back as [$got], expected [$3]"
+    fi
+    if [ "$(cat "$2/name.gvariant")" == "'Regolith'" ]; then
+        pass "$1: the Regolith profile is the default"
+    else
+        fail "$1: the default profile is named $(cat "$2/name.gvariant")"
+    fi
+    count="$(grep -c "^'Regolith'$" "$2/names.gvariant")"
+    if [ "$count" -eq 1 ]; then
+        pass "$1: one Regolith profile after two look changes"
+    else
+        fail "$1: $count Regolith profiles after two look changes"
+    fi
+}
+
+homes=0
+for session in x11 wayland; do
+    for font in "Monospace 'quoted' 11" 'Mono "double" 11' 'Back\slash Mono 11' 'Ünïcødé 等幅 Mono 11'; do
+        label="$session, font [$font]"
+        new_home
+        write_resources "$home" "$font"
+        if run_loader "$home" "$session"; then
+            pass "$label: load_look succeeds"
+        else
+            fail "$label: load_look fails"
+            sed 's/^/    /' "$home/loader.log"
+        fi
+        check_profile "$label" "$home" "$font"
+    done
+
+    label="$session, profile from regolith-ftue"
+    new_home
+    write_resources "$home" "Mono 11"
+    if run_loader "$home" "$session" ftue; then
+        pass "$label: load_look succeeds"
+    else
+        fail "$label: load_look fails"
+        sed 's/^/    /' "$home/loader.log"
+    fi
+    check_profile "$label" "$home" "Mono 11"
+    if [ "$(cat "$home/default")" == 0e9a0ba5-0000-4000-8000-000000000001 ]; then
+        pass "$label: that profile follows the look"
+    else
+        fail "$label: profile $(cat "$home/default") follows the look"
+    fi
+done
+
+rm -rf "$WORK"
+if [ "$failures" -ne 0 ]; then
+    echo "$failures check(s) failed"
+    exit 1
+fi
+echo "all checks passed"
