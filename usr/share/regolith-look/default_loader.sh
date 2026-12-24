@@ -240,6 +240,68 @@ set_gtk_prefer_dark() {
     { printf '%s' "$new" > "$file"; } 2>/dev/null || return 1
 }
 
+# trim_blanks <string>: print the string without leading and trailing blanks
+trim_blanks() {
+    local s=$1
+    s=${s#"${s%%[![:space:]]*}"}
+    printf '%s\n' "${s%"${s##*[![:space:]]}"}"
+}
+
+# accent_user_value: print the accent-color value the user's settings hold;
+# print nothing if the key has its default (never set, or reset). GSettings
+# itself tells these apart, whichever backend the session uses.
+accent_user_value() {
+    python3 -I -c '
+from gi.repository import Gio
+value = Gio.Settings.new("org.gnome.desktop.interface").get_user_value("accent-color")
+if value is not None:
+    print(value.get_string())
+'
+}
+
+# load_accent_color: set org.gnome.desktop.interface accent-color, which
+# GTK4/libadwaita apps take their accent colour from, to the accent the look
+# names in gtk.accent_color: one of the accent names the installed schema
+# lists (blue, teal, green, yellow, orange, red, pink, purple, slate, plus
+# brown on Ubuntu). A look without it, or with any other value, gets the key
+# reset, so no earlier look's accent is left behind. An accent the user picked
+# (any value set other than the one written here last) is kept.
+load_accent_color() {
+    local state_file="${XDG_STATE_HOME:-${HOME}/.local/state}/regolith/accent-color"
+    local keys accepted user_value written value accent=''
+
+    # The key exists from GNOME 47 on
+    keys=$(gsettings list-keys org.gnome.desktop.interface)
+    if [[ ! "${keys}" =~ (^|$'\n')accent-color($'\n'|$) ]]; then
+        return 0
+    fi
+
+    # If the user's choice cannot be told, change nothing
+    user_value=$(accent_user_value 2>/dev/null) || return 0
+    written=$(cat -- "${state_file}" 2>/dev/null || :)
+    if [[ -n ${user_value} && ${user_value} != "${written}" ]]; then
+        return 0
+    fi
+
+    # The accents this schema accepts ('blue', ... one per line)
+    accepted=$'\n'$(gsettings range org.gnome.desktop.interface accent-color)$'\n'
+
+    value=$(trim_blanks "$($RESOURCE_GETTER gtk.accent_color '' || :)")
+    if [[ -n ${value} && ${accepted} == *$'\n'"'${value,,}'"$'\n'* ]]; then
+        accent=${value,,}
+    elif [[ -n ${value} ]]; then
+        printf "Accent colour '%s' (gtk.accent_color) is not an accent this GNOME offers, using its default accent\n" "${value}" >&2
+    fi
+
+    if [[ -n ${accent} ]]; then
+        gsettings set org.gnome.desktop.interface accent-color "${accent}"
+    else
+        gsettings reset org.gnome.desktop.interface accent-color
+    fi
+    # Remember what was written, to tell it from an accent the user picks later
+    { mkdir -p -- "${state_file%/*}" && printf '%s\n' "${accent}" > "${state_file}"; } 2>/dev/null || :
+}
+
 load_look() {
     # Set GNOME interface options from Xresources values if specifed by Xresources
     GTK_THEME=$($RESOURCE_GETTER gtk.theme_name '' || :)
@@ -323,6 +385,9 @@ load_look() {
             fi
         done
     fi
+
+    # GTK4/libadwaita apps take their accent colour from accent-color
+    load_accent_color
 
     # Set the wallpaper
     WALLPAPER_FILE=$($RESOURCE_GETTER regolith.wallpaper.file '' || :)
