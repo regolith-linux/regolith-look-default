@@ -10,6 +10,7 @@ Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
 %global debug_package %{nil}
 BuildRequires:  make
+BuildRequires:  cpp
 
 Requires:       fonts-nerd-font-bitstreamverasansmono >= 3.5.1
 Requires:       adwaita-icon-theme
@@ -24,8 +25,8 @@ A basic Regolith look optimized for minimal dependencies, based on lascaille.
 %package -n regolith-look-default-loader
 Summary:        Script to update desktop from settings
 Requires:       dconf
-Requires:       pango
 Requires:       glib2
+Requires:       pango
 Requires:       python3
 Requires:       python3-gobject
 Requires:       regolith-resource-loader
@@ -61,5 +62,5 @@ make -f fedora/Makefile check
 /usr/share/regolith-look/terminal_loader.sh
 
 %changelog
-* Fri Dec 11 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
+* Thu Dec 24 2026 Joseph Moon <joemoonmeta@meta.com> - 0.9.0-1
 - Initial Fedora packaging generated from debian/ (Regolith Fedora POC)

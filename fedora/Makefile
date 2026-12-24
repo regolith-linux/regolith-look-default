@@ -27,6 +27,7 @@ build:
 check:
 	sh tests/check-looks.sh
 	bash tests/check-loader.sh
+	bash tests/check-accent.sh
 
 .PHONY: install-regolith-look-default
 install-regolith-look-default:
