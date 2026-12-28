@@ -1,3 +1,20 @@
+regolith-look-default (0.9.1) focal; urgency=medium
+
+  [ Carlos Fernandez ]
+  * fix(look): dark GTK apps without the Adwaita-dark theme directory
+
+  [ rego-port-bot ]
+  * fix(loader): pass a default to every resource lookup
+  * feat(loader): theme Ptyxis and foot from the look
+  * fix(loader): no trawlcat errors for unset terminal resources
+  * refactor(loader): theme GNOME Terminal from the look loader too
+  * feat(loader): set the libadwaita accent colour from the look
+
+  [ Joseph Moon ]
+  * fix: use the Adwaita icon theme in the default look
+
+ -- Regolith Linux <regolith.linux@gmail.com>  Sun, 27 Dec 2026 03:37:44 -0800
+
 regolith-look-default (0.9.0) focal; urgency=medium
 
   [ rego-port-bot ]
